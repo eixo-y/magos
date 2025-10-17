@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Batalha de Magos</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            overflow: hidden;
+        }
+
+        #gameContainer {
+            position: relative;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.4);
+            border-radius: 12px;
+            overflow: hidden;
+        }
+
+        #gameCanvas {
+            display: block;
+            background: linear-gradient(180deg, #87CEEB 0%, #98D8E8 100%);
+        }
+
+        .hidden {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="900" height="600"></canvas>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Cores
+        const COLORS = {
+            WHITE: '#FFFFFF',
+            BLACK: '#000000',
+            RED: '#C80000',
+            GREEN: '#00C800',
+            SKY_BLUE: '#87CEEB',
+            GRASS_GREEN: '#228B22',
+            UI_BLUE: '#323296',
+            UI_BORDER: '#C8C8FF',
+            FIRE_ORANGE: '#FF6400',
+            FIRE_YELLOW: '#FFFF00',
+            ICE_BLUE: '#ADD8E6',
+            METEOR_BROWN: '#8B4513',
+            POTION_PINK: '#FF69B4',
+            PURPLE: '#3C007B',
+            BROWN: '#8B4513'
+        };
+
+        // Estado do jogo
+        let gameState = {
+            playerHp: 100,
+            enemyHp: 100,
+            maxHp: 100,
+            playerVisualHp: 100,
+            enemyVisualHp: 100,
+            playerPotions: 3,
+            turn: 'player',
+            gameLog: ['A batalha começou!'],
+            gameOver: false,
+            winner: null,
+            animationState: null,
+            enemyActionTime: 0
+        };
+
+        // Magias
+        const spells = {
+            bola_fogo: { nome: 'Bola de Fogo', dano: 30, chance: 60, cor: COLORS.FIRE_ORANGE },
+            raio_gelo: { nome: 'Raio de Gelo', dano: 20, chance: 80, cor: COLORS.ICE_BLUE },
+            meteoro: { nome: 'Chuva de Meteoros', dano: 50, chance: 30, cor: COLORS.METEOR_BROWN }
+        };
+
+        // Botões
+        const buttons = {
+            bola_fogo: { x: 20, y: 420, width: 150, height: 50 },
+            raio_gelo: { x: 190, y: 420, width: 150, height: 50 },
+            meteoro: { x: 20, y: 490, width: 150, height: 50 },
+            pocao: { x: 190, y: 490, width: 150, height: 50 }
+        };
+
+        // Funções de desenho
+        function drawCharacter(x, y, color, isPlayer) {
+            // Corpo
+            ctx.fillStyle = color;
+            ctx.fillRect(x, y, 50, 80);
+            
+            // Chapéu
+            ctx.fillStyle = COLORS.PURPLE;
+            ctx.beginPath();
+            ctx.moveTo(x - 10, y);
+            ctx.lineTo(x + 60, y);
+            ctx.lineTo(x + 25, y - 40);
+            ctx.closePath();
+            ctx.fill();
+            
+            // Cajado
+            ctx.strokeStyle = COLORS.BROWN;
+            ctx.lineWidth = 5;
+            if (isPlayer) {
+                ctx.beginPath();
+                ctx.moveTo(x + 60, y + 20);
+                ctx.lineTo(x + 80, y + 60);
+                ctx.stroke();
+                
+                // Orbe do cajado
+                ctx.fillStyle = '#9600FF';
+                ctx.beginPath();
+                ctx.arc(x + 60, y + 20, 10, 0, Math.PI * 2);
+                ctx.fill();
+            } else {
+                ctx.beginPath();
+                ctx.moveTo(x - 10, y + 20);
+                ctx.lineTo(x - 30, y + 60);
+                ctx.stroke();
+            }
+        }
+
+        function drawHealthBar(x, y, currentHp, maxHp, color) {
+            const ratio = Math.max(0, currentHp / maxHp);
+            
+            // Borda
+            ctx.fillStyle = COLORS.BLACK;
+            ctx.fillRect(x - 2, y - 2, 204, 24);
+            
+            // Fundo vermelho
+            ctx.fillStyle = '#640000';
+            ctx.fillRect(x, y, 200, 20);
+            
+            // HP atual
+            ctx.fillStyle = color;
+            ctx.fillRect(x, y, 200 * ratio, 20);
+            
+            // Texto HP
+            ctx.fillStyle = COLORS.WHITE;
+            ctx.font = 'bold 18px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText(`${Math.max(0, Math.floor(currentHp))}/${maxHp}`, x + 100, y + 15);
+        }
+
+        function drawUI() {
+            // Fundo da UI
+            ctx.fillStyle = COLORS.UI_BLUE;
+            ctx.fillRect(0, 400, 900, 200);
+            
+            ctx.strokeStyle = COLORS.UI_BORDER;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(0, 400);
+            ctx.lineTo(900, 400);
+            ctx.stroke();
+
+            // Botões de magia
+            drawButton(buttons.bola_fogo, 'Bola de Fogo', COLORS.FIRE_ORANGE, COLORS.BLACK);
+            drawButton(buttons.raio_gelo, 'Raio de Gelo', COLORS.ICE_BLUE, COLORS.BLACK);
+            drawButton(buttons.meteoro, 'Meteoro', COLORS.METEOR_BROWN, COLORS.WHITE);
+            drawButton(buttons.pocao, 'Poção de Cura', COLORS.POTION_PINK, COLORS.BLACK);
+            
+            // Contador de poções
+            ctx.fillStyle = COLORS.WHITE;
+            ctx.fillRect(buttons.pocao.x + buttons.pocao.width + 5, buttons.pocao.y, 50, 50);
+            ctx.strokeStyle = COLORS.BLACK;
+            ctx.lineWidth = 2;
+            ctx.strokeRect(buttons.pocao.x + buttons.pocao.width + 5, buttons.pocao.y, 50, 50);
+            
+            ctx.fillStyle = COLORS.BLACK;
+            ctx.font = 'bold 20px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText(`${gameState.playerPotions}/3`, 
+                buttons.pocao.x + buttons.pocao.width + 30, 
+                buttons.pocao.y + 32);
+
+            // Console de log
+            const consoleX = 480;
+            const consoleY = 420;
+            const consoleWidth = 400;
+            const consoleHeight = 160;
+            
+            ctx.fillStyle = COLORS.WHITE;
+            ctx.fillRect(consoleX, consoleY, consoleWidth, consoleHeight);
+            ctx.strokeStyle = COLORS.BLACK;
+            ctx.lineWidth = 2;
+            ctx.strokeRect(consoleX, consoleY, consoleWidth, consoleHeight);
+            
+            ctx.fillStyle = COLORS.BLACK;
+            ctx.font = '16px Arial';
+            ctx.textAlign = 'left';
+            const logs = gameState.gameLog.slice(-7);
+            logs.forEach((log, i) => {
+                ctx.fillText(log, consoleX + 10, consoleY + 20 + i * 22);
+            });
+        }
+
+        function drawButton(btn, text, bgColor, textColor) {
+            ctx.fillStyle = bgColor;
+            ctx.fillRect(btn.x, btn.y, btn.width, btn.height);
+            
+            ctx.strokeStyle = COLORS.BLACK;
+            ctx.lineWidth = 2;
+            ctx.strokeRect(btn.x, btn.y, btn.width, btn.height);
+            
+            ctx.fillStyle = textColor;
+            ctx.font = 'bold 18px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText(text, btn.x + btn.width / 2, btn.y + btn.height / 2 + 6);
+        }
+
+        function addLog(message) {
+            gameState.gameLog.push(message);
+            if (gameState.gameLog.length > 20) {
+                gameState.gameLog.shift();
+            }
+        }
+
+        function handleAttack(attackerName, targetName, spellKey) {
+            const spell = spells[spellKey];
+            addLog(`${attackerName} usou ${spell.nome}...`);
+            
+            const isHit = Math.random() * 100 <= spell.chance;
+            const damage = isHit ? spell.dano : 0;
+
+            const startPos = attackerName === 'Você' ? [180, 280] : [600, 280];
+            const endPos = attackerName === 'Você' ? [600, 280] : [180, 280];
+            const targetPos = attackerName === 'Você' ? [625, 300] : [125, 300];
+
+            gameState.animationState = {
+                type: spellKey,
+                progress: 0.0,
+                isHit: isHit,
+                damage: damage,
+                target: targetName,
+                startPos: startPos,
+                endPos: endPos,
+                targetPos: targetPos
+            };
+        }
+
+        function drawAnimation() {
+            if (!gameState.animationState) return;
+
+            const anim = gameState.animationState;
+            anim.progress += 0.05;
+
+            const currentX = anim.startPos[0] + (anim.endPos[0] - anim.startPos[0]) * anim.progress;
+            const currentY = anim.startPos[1] + (anim.endPos[1] - anim.startPos[1]) * anim.progress;
+
+            if (anim.type === 'bola_fogo') {
+                // Bola de fogo externa
+                ctx.fillStyle = COLORS.FIRE_ORANGE;
+                ctx.beginPath();
+                ctx.arc(currentX, currentY, 15, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Centro amarelo
+                ctx.fillStyle = COLORS.FIRE_YELLOW;
+                ctx.beginPath();
+                ctx.arc(currentX, currentY, 10, 0, Math.PI * 2);
+                ctx.fill();
+            } else if (anim.type === 'raio_gelo') {
+                ctx.fillStyle = COLORS.ICE_BLUE;
+                ctx.fillRect(currentX - 15, currentY - 5, 30, 10);
+                
+                // Brilho
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+                ctx.fillRect(currentX - 12, currentY - 3, 24, 6);
+            } else if (anim.type === 'meteoro') {
+                for (let i = 0; i < 5; i++) {
+                    const offsetX = (Math.sin(i * 1.5) * 40);
+                    const meteorY = 50 + (anim.targetPos[1] - 50) * anim.progress;
+                    
+                    ctx.fillStyle = COLORS.METEOR_BROWN;
+                    ctx.beginPath();
+                    ctx.arc(anim.targetPos[0] + offsetX, meteorY + i * 5, 8, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+
+            if (anim.progress >= 1.0) {
+                handleAnimationEnd();
+            }
+        }
+
+        function handleAnimationEnd() {
+            const anim = gameState.animationState;
+            
+            if (anim.isHit) {
+                addLog('Acertou!');
+                if (anim.target === 'Inimigo') {
+                    gameState.enemyHp -= anim.damage;
+                } else {
+                    gameState.playerHp -= anim.damage;
+                }
+            } else {
+                addLog('Errou!');
+            }
+
+            if (gameState.turn === 'player') {
+                gameState.turn = 'enemy';
+                gameState.enemyActionTime = Date.now() + 1000;
+            } else {
+                gameState.turn = 'player';
+            }
+
+            gameState.animationState = null;
+            checkGameOver();
+        }
+
+        function checkGameOver() {
+            if (gameState.playerHp <= 0) {
+                gameState.gameOver = true;
+                gameState.winner = 'Inimigo';
+            } else if (gameState.enemyHp <= 0) {
+                gameState.gameOver = true;
+                gameState.winner = 'Você';
+            }
+        }
+
+        function handleEnemyTurn() {
+            if (gameState.turn === 'enemy' && !gameState.animationState && 
+                !gameState.gameOver && Date.now() > gameState.enemyActionTime) {
+                const spellKeys = ['bola_fogo', 'raio_gelo', 'meteoro'];
+                const escolha = spellKeys[Math.floor(Math.random() * spellKeys.length)];
+                handleAttack('Inimigo', 'Você', escolha);
+            }
+        }
+
+        function updateVisualHP() {
+            const speed = 0.5;
+            
+            if (gameState.playerVisualHp > gameState.playerHp) {
+                gameState.playerVisualHp -= speed;
+            } else if (gameState.playerVisualHp < gameState.playerHp) {
+                gameState.playerVisualHp += speed;
+            }
+            
+            if (gameState.enemyVisualHp > gameState.enemyHp) {
+                gameState.enemyVisualHp -= speed;
+            } else if (gameState.enemyVisualHp < gameState.enemyHp) {
+                gameState.enemyVisualHp += speed;
+            }
+        }
+
+        function draw() {
+            // Céu
+            const gradient = ctx.createLinearGradient(0, 0, 0, 350);
+            gradient.addColorStop(0, '#87CEEB');
+            gradient.addColorStop(1, '#98D8E8');
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, 900, 350);
+            
+            // Grama
+            ctx.fillStyle = COLORS.GRASS_GREEN;
+            ctx.fillRect(0, 350, 900, 250);
+            
+            // Personagens
+            drawCharacter(100, 270, COLORS.GREEN, true);
+            drawCharacter(600, 270, '#963232', false);
+
+            // Barras de HP
+            drawHealthBar(20, 20, gameState.playerVisualHp, gameState.maxHp, COLORS.GREEN);
+            drawHealthBar(675, 20, gameState.enemyVisualHp, gameState.maxHp, COLORS.RED);
+
+            // UI
+            drawUI();
+            
+            // Animações
+            drawAnimation();
+
+            // Game Over
+            if (gameState.gameOver) {
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+                ctx.fillRect(0, 0, 900, 600);
+                
+                const texto = gameState.winner === 'Você' ? 'Você venceu!' : 'Você perdeu!';
+                ctx.fillStyle = COLORS.WHITE;
+                ctx.font = 'bold 50px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText(texto, 450, 300);
+            }
+        }
+
+        function gameLoop() {
+            handleEnemyTurn();
+            updateVisualHP();
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Event listeners
+        canvas.addEventListener('click', (e) => {
+            if (gameState.gameOver || gameState.turn !== 'player' || gameState.animationState) {
+                return;
+            }
+
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+
+            // Verifica clique nos botões
+            if (isPointInRect(x, y, buttons.bola_fogo)) {
+                handleAttack('Você', 'Inimigo', 'bola_fogo');
+            } else if (isPointInRect(x, y, buttons.raio_gelo)) {
+                handleAttack('Você', 'Inimigo', 'raio_gelo');
+            } else if (isPointInRect(x, y, buttons.meteoro)) {
+                handleAttack('Você', 'Inimigo', 'meteoro');
+            } else if (isPointInRect(x, y, buttons.pocao)) {
+                if (gameState.playerPotions > 0) {
+                    if (gameState.playerHp < gameState.maxHp) {
+                        gameState.playerHp += 20;
+                        if (gameState.playerHp > gameState.maxHp) {
+                            gameState.playerHp = gameState.maxHp;
+                        }
+                        gameState.playerPotions--;
+                        addLog('Você usou uma poção de cura (+20 HP).');
+                        gameState.turn = 'enemy';
+                        gameState.enemyActionTime = Date.now() + 1000;
+                    } else {
+                        addLog('Sua vida já está cheia.');
+                    }
+                } else {
+                    addLog('Você não tem mais poções.');
+                }
+            }
+        });
+
+        function isPointInRect(x, y, rect) {
+            return x >= rect.x && x <= rect.x + rect.width &&
+                   y >= rect.y && y <= rect.y + rect.height;
+        }
+
+        // Inicia o jogo
+        gameLoop();
+    </script>
+</body>
+</html>
